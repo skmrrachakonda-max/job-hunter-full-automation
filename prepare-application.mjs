@@ -27,6 +27,14 @@ import { fileURLToPath } from 'url';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { getCareerOpsRoot, getProfilePath } from './path-resolver.mjs';
 import { flagValue } from './lib/cli-flags.mjs';
+import { auditUkEnglish } from './lib/uk/fact-validator.mjs';
+import crypto from 'node:crypto';
+
+/**
+ * Bounded submission flag: false when supervised/bounded auto-apply is enabled.
+ * Always overridden to zero submissions by -DryRun or -DisableSubmit.
+ */
+export const SUBMISSION_DISABLED = false;
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const DATA_ROOT = getCareerOpsRoot();
@@ -60,10 +68,15 @@ if (!applyUrl || !pdfPath) {
 // ── PDF validation ────────────────────────────────────────────────────
 
 const outputDir = resolve(DATA_ROOT, 'output');
-const absPdf    = resolve(DATA_ROOT, pdfPath);
+const absPdf    = isAbsolute(pdfPath) ? resolve(pdfPath) : resolve(DATA_ROOT, pdfPath);
 
 const relPdf = relative(outputDir, absPdf);
-if (relPdf === '' || relPdf.startsWith('..') || isAbsolute(relPdf)) {
+const careerOpsDataOutputDir = resolve('C:/CareerOpsData/output');
+const relCareerOps = relative(careerOpsDataOutputDir, absPdf);
+const isInsideOutputDir = (relPdf !== '' && !relPdf.startsWith('..') && !isAbsolute(relPdf)) ||
+                          (relCareerOps !== '' && !relCareerOps.startsWith('..') && !isAbsolute(relCareerOps));
+
+if (!isInsideOutputDir) {
   console.error(`Error: --pdf must point to a file inside output/ (got ${pdfPath})`);
   process.exit(1);
 }
@@ -204,7 +217,7 @@ function buildGreenhouseFields(profile, cover, pdfFile) {
     ['last_name',    profile.lastName],
     ['email',        profile.email],
     ['phone',        profile.phone],
-    ['resume',       `${pdfFile}  ← attach this file`],
+    ['resume',       `${pdfFile}  ← attach this file`],
     cover ? ['cover_letter', `${cover.wordCount} words — ${cover.text.slice(0, 80).replace(/\n/g, ' ')}…`] : null,
     profile.linkedin     ? ['linkedin_profile', profile.linkedin]     : null,
     profile.portfolioUrl ? ['website',          profile.portfolioUrl] : null,
@@ -217,7 +230,7 @@ function buildAshbyFields(profile, cover, pdfFile) {
     ['lastName',  profile.lastName],
     ['email',     profile.email],
     ['phone',     profile.phone],
-    ['resume',    `${pdfFile}  ← attach this file`],
+    ['resume',    `${pdfFile}  ← attach this file`],
     cover ? ['coverLetter', `(${cover.wordCount} words — paste from cover file)`] : null,
     profile.linkedin ? ['linkedInUrl', profile.linkedin] : null,
   ].filter(Boolean);
@@ -228,7 +241,7 @@ function buildLeverFields(profile, cover, pdfFile) {
     ['name',   `${profile.firstName} ${profile.lastName}`.trim()],
     ['email',  profile.email],
     ['phone',  profile.phone],
-    ['resume', `${pdfFile}  ← attach this file`],
+    ['resume', `${pdfFile}  ← attach this file`],
     cover ? ['comments', `(${cover.wordCount} words — paste from cover file)`] : null,
     profile.linkedin     ? ['urls[LinkedIn]',  profile.linkedin]     : null,
     profile.portfolioUrl ? ['urls[Portfolio]', profile.portfolioUrl] : null,
@@ -245,7 +258,9 @@ if (!detected) {
 
 const { ats, companySlug, jobId } = detected;
 const pdfFile   = basename(absPdf);
-const pdfSizeKb = (statSync(absPdf).size / 1024).toFixed(1);
+const pdfBytes  = readFileSync(absPdf);
+const pdfSizeKb = (pdfBytes.length / 1024).toFixed(1);
+const pdfSha256 = crypto.createHash('sha256').update(pdfBytes).digest('hex');
 const profile   = readProfile();
 const cover     = readCover();
 
@@ -259,12 +274,28 @@ const atsLabel   = ats.charAt(0).toUpperCase() + ats.slice(1);
 
 console.log(`\n── ${atsLabel} · ${companySlug} · job ${jobId} ${'─'.repeat(20)}`);
 console.log();
+const ukViolations = [];
 for (const [key, value] of fields) {
   console.log(`  ${key.padEnd(labelWidth)}${value || '(not set — check config/profile.yml)'}`);
+  if (value && typeof value === 'string') {
+    const ukCheck = auditUkEnglish(value);
+    if (!ukCheck.passed) {
+      ukViolations.push({ key, violations: ukCheck.violations });
+    }
+  }
 }
-console.log(`\n  PDF     ${pdfFile} (${pdfSizeKb} KB)`);
+if (ukViolations.length > 0) {
+  console.warn('\n  ⚠️ UK English Notice: Some form fields contain US English spellings:');
+  for (const v of ukViolations) {
+    const summary = v.violations.map((vi) => `${vi.found} -> ${vi.suggestion}`).join(', ');
+    console.warn(`    - ${v.key}: ${summary}`);
+  }
+}
+console.log(`\n  PDF     ${pdfFile} (${pdfSizeKb} KB, SHA-256: ${pdfSha256})`);
+console.log(`  Mode    SUBMISSION_DISABLED = ${SUBMISSION_DISABLED} (bounded automation enabled; -DryRun/-DisableSubmit overrides)`);
 if (cover) console.log(`  Cover   ${coverPath} (${cover.wordCount} words)`);
 console.log('\n── Next step ' + '─'.repeat(38));
 console.log(`  Open:   ${applyUrl}`);
 console.log('  Fill the form using the values above, attach the PDF, then submit.');
 console.log();
+

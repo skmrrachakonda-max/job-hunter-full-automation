@@ -1,0 +1,24 @@
+{
+  "allowedHosts": [
+    "www.reed.co.uk",
+    "reed.co.uk",
+    "boards.greenhouse.io",
+    "job-boards.greenhouse.io",
+    "job-boards.eu.greenhouse.io",
+    "greenhouse.io",
+    "api.greenhouse.io",
+    "jobs.ashbyhq.com",
+    "ashbyhq.com",
+    "api.ashbyhq.com",
+    "jobs.lever.co",
+    "jobs.eu.lever.co",
+    "lever.co",
+    "api.lever.co",
+    "apply.workable.com",
+    "workable.com",
+    "api.workable.com",
+    "www.workable.com",
+    "oauth2.googleapis.com",
+    "gmail.googleapis.com"
+  ]
+}

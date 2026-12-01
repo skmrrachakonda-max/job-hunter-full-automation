@@ -33,6 +33,7 @@
  *   node scan.mjs --posted-after 2026-07-01    # absolute lower bound on posting date
  *   node scan.mjs --posted-before 2026-08-01   # absolute upper bound on posting date
  *   node scan.mjs --rediscover-404             # re-verify tracked URLs that 404/410 (rides on --verify)
+  node scan.mjs --verify --uk-only           # filter postings strictly by UK compliance gates (£41,700 floor, RTW, credentials)
  *   node scan.mjs --quiet                      # suppress the manifesto footer
  *   node scan.mjs --help                       # print this usage block and exit
  */
@@ -121,6 +122,9 @@ import { applyEntryResponseCap } from './lib/entry-response-cap.mjs';
 import { applyEntryTimeout } from './lib/entry-timeout.mjs';
 export { applyEntryResponseCap };
 import { boardTruncation, describeTruncation, partialBoardsNote, partialRepeatHints } from './lib/board-truncation.mjs';
+import { sanitizeUntrustedText } from './lib/uk/sanitize-jd.mjs';
+import { assertAllowedUrl } from './lib/uk/egress-guard.mjs';
+import { evaluateEligibility } from './lib/uk/uk-gates.mjs';
 
 export const PORTALS_PATH = process.env.CAREER_OPS_PORTALS || path.join(DATA_ROOT, 'portals.yml');
 // An explicit override wins; otherwise the root fixed above, since the .env just
@@ -5023,6 +5027,7 @@ const KNOWN_FLAGS = [
   '--dry-run', '--verify', '--headed-fallback', '--throttle', '--rediscover-404',
   '--include-blacklisted', '--company', '--posted-after', '--posted-before',
   '--since', '--quiet', '--json', '--help', '-h',
+  '--uk-only',
 ];
 
 // Flags whose space-separated value is the NEXT argv token (the `--flag=value`
@@ -5079,6 +5084,7 @@ const USAGE = `Usage:
   node scan.mjs --verify --throttle=8000     # custom base gap in ms (waits base..2*base)
   node scan.mjs --verify --throttle 8000     # same gap, value as the next argument
   node scan.mjs --rediscover-404             # re-verify tracked URLs that 404/410 (rides on --verify)
+  node scan.mjs --verify --uk-only           # filter postings strictly by UK compliance gates (£41,700 floor, RTW, credentials)
   node scan.mjs --include-blacklisted        # let data/blacklist.md matches through (annotated)
   node scan.mjs --since 7                    # postings from the last 7 days
   node scan.mjs --posted-after 2026-07-01    # absolute lower bound on posting date
@@ -5124,6 +5130,8 @@ async function main() {
   const flagsToValidate = args.map((a) => (/^--throttle=0*[1-9]\d*$/.test(a) ? '--throttle' : a));
   validateFlags(flagsToValidate, KNOWN_FLAGS, USAGE, { valueFlags: VALUE_FLAGS });
   const dryRun = args.includes('--dry-run');
+  const ukOnly = args.includes('--uk-only') || process.env.CAREER_OPS_UK_ONLY === '1';
+  let totalFilteredUkGates = 0;
   const jsonMode = args.includes('--json');
   if (jsonMode) console.log = console.error.bind(console);
   const verify = args.includes('--verify');
@@ -5736,6 +5744,9 @@ async function main() {
     try {
       let jobs;
       try {
+        if ((ukOnly || process.env.CAREER_OPS_AUTOMATED === '1') && company.careers_url) {
+          assertAllowedUrl(company.careers_url);
+        }
         jobs = await provider.fetch(company, ctx);
       } catch (parserErr) {
         if (provider.id !== 'local-parser') throw parserErr;
@@ -6018,6 +6029,35 @@ async function main() {
         }
         // Tag with the company's careers domain so verify can offer a 404/410
         // rediscovery fallback. A null domain (no careers_url) marks the offer
+        // UK Egress validation on posting URL
+        if ((ukOnly || process.env.CAREER_OPS_AUTOMATED === '1') && job.url) {
+          assertAllowedUrl(job.url);
+        }
+
+        // UK Security & Compliance Gates
+        if (job.description) {
+          const sanitized = sanitizeUntrustedText(job.description);
+          job.description = sanitized.sanitizedText;
+          job.canaryFlagged = sanitized.canaryFlagged;
+          job.sanitizationFlags = sanitized.flags;
+          job.rawSha256 = sanitized.rawSha256;
+          job.sanitizedSha256 = sanitized.sanitizedSha256;
+        }
+
+        const ukConfig = config?.uk_compliance || {
+          sponsorship_need_future: false,
+          visa_route_category: 'GRADUATE_ROUTE',
+          route_thresholds_gbp: { STANDARD_SKILLED_WORKER: 41700, NEW_ENTRANT: 33400, HOURLY_FLOOR_GBP: 17.13 }
+        };
+        const eligibility = evaluateEligibility(job, job.description || '', ukConfig, { canaryFlagged: job.canaryFlagged });
+        job.ukGates = eligibility;
+
+        if (ukOnly && eligibility.overall_eligibility === 'FAIL') {
+          totalFilteredUkGates++;
+          st.other++;
+          continue;
+        }
+
         // as broad-discovery — ineligible for the fallback, per the issue scope.
         const careersUrlDomain = extractCareersUrlDomain(company.careers_url);
         const offerForVerification = {
@@ -6299,6 +6339,9 @@ async function main() {
   console.log(`Companies scanned:     ${summaryCompanies}`);
   if (summaryBoards > 0) console.log(`Job boards scanned:    ${summaryBoards}`);
   console.log(`Total jobs found:      ${totalFound}`);
+  if (ukOnly || totalFilteredUkGates > 0) {
+    console.log(`Filtered by UK gates:  ${totalFilteredUkGates} removed`);
+  }
   if (config.title_filter || totalFilteredTitle > 0) {
     console.log(`Filtered by title:     ${totalFilteredTitle} removed`);
   }

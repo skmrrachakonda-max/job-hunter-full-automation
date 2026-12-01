@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Career-Ops UK — Local Application Tracker</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    h1 { margin: 0; font-size: 22px; }
+    .subtitle { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    button {
+      background: var(--accent);
+      color: #0f172a;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 13px;
+      transition: opacity 0.15s;
+      position: relative;
+    }
+    button.secondary { background: var(--panel); color: var(--text); border: 1px solid var(--border); }
+    button.danger { background: #dc2626; color: #fff; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.loading::after {
+      content: '';
+      display: inline-block;
+      width: 10px; height: 10px;
+      border: 2px solid currentColor;
+      border-top-color: transparent;
+      border-radius: 50%;
+      animation: spin 0.6s linear infinite;
+      margin-left: 8px;
+      vertical-align: middle;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Toast stack ── */
+    #toastContainer {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 360px;
+    }
+    .toast-item {
+      padding: 12px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+      animation: slideIn 0.2s ease;
+      cursor: pointer;
+    }
+    .toast-info    { background: #0f2744; border: 1px solid var(--accent); color: #93c5fd; }
+    .toast-success { background: #052e16; border: 1px solid var(--ok);     color: #86efac; }
+    .toast-error   { background: #450a0a; border: 1px solid var(--danger); color: #fca5a5; }
+    .toast-warn    { background: #451a03; border: 1px solid var(--warn);   color: #fcd34d; }
+    @keyframes slideIn { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
+
+    /* ── Confirm modal ── */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.65);
+      z-index: 10000;
+      align-items: center;
+      justify-content: center;
+    }
+    .modal-overlay.active { display: flex; }
+    .modal-box {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 28px 32px;
+      max-width: 440px;
+      width: 100%;
+      box-shadow: 0 8px 40px rgba(0,0,0,0.6);
+    }
+    .modal-box h3 { margin: 0 0 10px; font-size: 16px; }
+    .modal-box p  { margin: 0 0 20px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+    .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+
+    /* ── KPIs ── */
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+    }
+    .kpi-label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+    .kpi-val { font-size: 28px; font-weight: 700; margin-top: 6px; }
+
+    /* ── Filters ── */
+    .filters {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+      background: var(--panel);
+      padding: 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    input, select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+    /* ── Tables ── */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--panel);
+      border-radius: 8px;
+      overflow: hidden;
+      font-size: 13px;
+      margin-bottom: 24px;
+    }
+    th, td {
+      border-bottom: 1px solid var(--border);
+      padding: 10px 12px;
+      text-align: left;
+    }
+    th { background: #0b1220; color: var(--muted); font-weight: 600; }
+    tbody tr:hover { background: rgba(255,255,255,0.03); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* ── Badges ── */
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .badge-SUBMITTED          { background: rgba(34,197,94,0.2);  color: #4ade80; }
+    .badge-SHORTLISTED        { background: rgba(56,189,248,0.2); color: #38bdf8; }
+    .badge-NEEDS_MANUAL_ACTION{ background: rgba(245,158,11,0.2); color: #fbbf24; }
+    .badge-REJECTED_FILTER    { background: rgba(239,68,68,0.2);  color: #f87171; }
+    .badge-INTERVIEW_REPLY    { background: rgba(168,85,247,0.25);color: #c084fc; }
+    .badge-PENDING            { background: rgba(148,163,184,0.2);color: #cbd5e1; }
+
+    /* ── Status dot ── */
+    .dot {
+      display: inline-block;
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      margin-right: 5px;
+      vertical-align: middle;
+    }
+    .dot-idle    { background: var(--muted); }
+    .dot-running { background: var(--warn); animation: pulse 1s infinite; }
+    .dot-ok      { background: var(--ok); }
+    @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:0.25;} }
+
+    /* ── Empty state ── */
+    .empty-row td { text-align: center; color: var(--muted); padding: 24px; }
+
+    /* ── Run status bar ── */
+    #runStatusBar {
+      display: none;
+      margin-bottom: 14px;
+      padding: 10px 14px;
+      background: rgba(245,158,11,0.1);
+      border: 1px solid var(--warn);
+      border-radius: 6px;
+      font-size: 13px;
+      color: var(--warn);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Career-Ops UK — Local Application Tracker</h1>
+      <div class="subtitle" id="statusBar">
+        <span class="dot dot-idle" id="statusDot"></span>Bound to 127.0.0.1 · Loading…
+      </div>
+    </div>
+    <div class="controls">
+      <button id="btnDryRun" class="secondary" title="Run the pipeline in simulation mode — no CVs submitted">Trigger Dry Run</button>
+      <button id="btnTriggerLive" class="danger" title="Run the full daily pipeline and submit up to MaxApply CVs live">⚡ Trigger Live Run</button>
+      <button id="btnSubmitSelected" title="Submit checked shortlisted roles via Playwright (max 5)">Submit Selected ✓</button>
+      <button id="btnRefresh" class="secondary" title="Reload ledger and run logs">↺ Refresh</button>
+    </div>
+  </header>
+
+  <!-- Confirm modal (reused for all dangerous actions) -->
+  <div class="modal-overlay" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal-box">
+      <h3 id="confirmTitle">Confirm Action</h3>
+      <p id="confirmBody"></p>
+      <div class="modal-actions">
+        <button id="confirmCancel" class="secondary">Cancel</button>
+        <button id="confirmOk" class="danger">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast container (stacked, colour-coded, click to dismiss) -->
+  <div id="toastContainer" aria-live="polite"></div>
+
+  <!-- Run-in-progress bar -->
+  <div id="runStatusBar">
+    <span class="dot dot-running"></span>
+    <span id="runStatusText">Pipeline run started — refresh in a few minutes to see results.</span>
+  </div>
+
+  <section class="kpis" id="kpiGrid"></section>
+
+  <section class="filters">
+    <input type="text" id="searchBox" placeholder="Search company, role, location…" style="flex:1; min-width:180px;" />
+    <select id="statusFilter">
+      <option value="">All Statuses</option>
+      <option value="SHORTLISTED">SHORTLISTED</option>
+      <option value="SUBMITTED">SUBMITTED</option>
+      <option value="NEEDS_MANUAL_ACTION">NEEDS MANUAL ACTION</option>
+      <option value="INTERVIEW_REPLY">INTERVIEW REPLY</option>
+      <option value="REJECTED_FILTER">REJECTED (Filter)</option>
+      <option value="PENDING">PENDING</option>
+    </select>
+    <input type="number" id="minScoreFilter" placeholder="Min score (e.g. 4.0)" step="0.5" min="0" max="5" style="width:160px;" />
+  </section>
+
+  <table>
+    <thead>
+      <tr>
+        <th><input type="checkbox" id="selectAll" title="Select / deselect all visible rows" /></th>
+        <th>Role &amp; Company</th>
+        <th>Location &amp; Salary</th>
+        <th>Score</th>
+        <th>Status</th>
+        <th>CV &amp; Notes</th>
+        <th>Submitted</th>
+      </tr>
+    </thead>
+    <tbody id="appsTableBody"></tbody>
+  </table>
+
+  <h2>Recent Daily Runs</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Timestamp (UTC)</th>
+        <th>Stage</th>
+        <th>Status</th>
+        <th>Mode</th>
+        <th>Details</th>
+      </tr>
+    </thead>
+    <tbody id="runsTableBody"></tbody>
+  </table>
+
+  <script>
+    'use strict';
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    // Colour-coded, stacking, click-to-dismiss toasts
+    function showToast(msg, type = 'info', durationMs = 7000) {
+      const container = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      el.className = `toast-item toast-${type}`;
+      el.textContent = msg;
+      el.title = 'Click to dismiss';
+      el.addEventListener('click', () => el.remove());
+      container.appendChild(el);
+      setTimeout(() => { if (el.parentNode) el.remove(); }, durationMs);
+    }
+
+    // Modal confirm dialog
+    function confirm(title, body) {
+      return new Promise((resolve) => {
+        document.getElementById('confirmTitle').textContent = title;
+        document.getElementById('confirmBody').textContent = body;
+        const modal = document.getElementById('confirmModal');
+        modal.classList.add('active');
+        const cleanup = (result) => {
+          modal.classList.remove('active');
+          document.getElementById('confirmOk').onclick = null;
+          document.getElementById('confirmCancel').onclick = null;
+          resolve(result);
+        };
+        document.getElementById('confirmOk').onclick = () => cleanup(true);
+        document.getElementById('confirmCancel').onclick = () => cleanup(false);
+      });
+    }
+
+    // Disable a button and show spinner during async op
+    function withLoading(btn, fn) {
+      return async (...args) => {
+        if (btn.disabled) return; // prevent double-click
+        btn.disabled = true;
+        btn.classList.add('loading');
+        try {
+          await fn(...args);
+        } finally {
+          btn.disabled = false;
+          btn.classList.remove('loading');
+        }
+      };
+    }
+
+    // Run status bar helpers
+    let runStatusTimeout = null;
+    function showRunStatus(text) {
+      const bar = document.getElementById('runStatusBar');
+      const dot = document.getElementById('statusDot');
+      document.getElementById('runStatusText').textContent = text;
+      bar.style.display = 'block';
+      dot.className = 'dot dot-running';
+      clearTimeout(runStatusTimeout);
+      runStatusTimeout = setTimeout(() => {
+        bar.style.display = 'none';
+        dot.className = 'dot dot-ok';
+      }, 60000); // hide after 60s
+    }
+
+    // ── State ─────────────────────────────────────────────────────────────────
+
+    let allApplications = [];
+    let lastUpdatedAt = null;
+
+    // ── Render ────────────────────────────────────────────────────────────────
+
+    function getCheckedRoleIds() {
+      return [...document.querySelectorAll('.row-check:checked')].map((el) => el.value);
+    }
+
+    function renderApps() {
+      const q = document.getElementById('searchBox').value.trim().toLowerCase();
+      const status = document.getElementById('statusFilter').value;
+      const minScore = parseFloat(document.getElementById('minScoreFilter').value);
+
+      const filtered = allApplications.filter((a) => {
+        if (status && a.status !== status) return false;
+        if (!Number.isNaN(minScore) && (a.matchScore ?? 0) < minScore) return false;
+        if (q) {
+          const hay = `${a.title} ${a.company} ${a.location} ${a.salary}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const tbody = document.getElementById('appsTableBody');
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr class="empty-row"><td colspan="7">No applications match the current filter.</td></tr>';
+        // Keep selectAll consistent
+        document.getElementById('selectAll').checked = false;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map((a) => {
+        const pdfName = a.cvArtifactPath ? a.cvArtifactPath.split(/[/\\]/).pop() : '';
+        const pdfLink = pdfName
+          ? `<a href="/api/pdf?file=${encodeURIComponent(pdfName)}" target="_blank" rel="noopener noreferrer">📄 Preview CV</a>
+             &nbsp;<a href="/api/cv-html?file=${encodeURIComponent(pdfName.replace(/\.pdf$/i, '.html'))}" target="_blank" rel="noopener noreferrer" style="font-size:11px;color:var(--muted)">HTML</a>`
+          : '<span style="color:var(--muted)">No CV yet</span>';
+        const note = a.filterReason || a.errorDetail
+          || (a.replyMetadata ? `${a.replyMetadata.classification}: ${escapeHtml(a.replyMetadata.subject || '')}` : '');
+        // SHORTLISTED and NEEDS_MANUAL_ACTION roles can be retried — disable only SUBMITTED/REJECTED/INTERVIEW
+        const submittable = a.status === 'SHORTLISTED' || a.status === 'NEEDS_MANUAL_ACTION';
+        const submittedAt = a.submittedAt ? new Date(a.submittedAt).toLocaleString('en-GB') : '—';
+        return `
+          <tr>
+            <td><input type="checkbox" class="row-check" value="${escapeHtml(a.roleId)}"
+              ${!submittable ? 'disabled title="Cannot resubmit — role is ' + escapeHtml(a.status) + '"' : ''}
+            /></td>
+            <td>
+              <div><a href="${escapeHtml(a.sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(a.title)}</a></div>
+              <div style="color:var(--muted)">${escapeHtml(a.company || '—')}</div>
+            </td>
+            <td>
+              <div>${escapeHtml(a.location || '—')}</div>
+              <div style="color:var(--muted)">${escapeHtml(a.salary || 'Not stated')}</div>
+            </td>
+            <td>${a.matchScore != null ? escapeHtml(a.matchScore.toFixed(1)) : '—'}</td>
+            <td><span class="badge badge-${escapeHtml(a.status)}">${escapeHtml(a.status.replace(/_/g, ' '))}</span></td>
+            <td>
+              <div>${pdfLink}</div>
+              ${note ? `<div style="color:var(--muted);font-size:11px;margin-top:3px">${escapeHtml(note)}</div>` : ''}
+            </td>
+            <td style="color:var(--muted);font-size:12px">${escapeHtml(submittedAt)}</td>
+          </tr>
+        `;
+      }).join('');
+
+      // After rendering, re-sync selectAll checkbox state
+      syncSelectAll();
+    }
+
+    function syncSelectAll() {
+      const all = [...document.querySelectorAll('.row-check:not(:disabled)')];
+      const checked = all.filter((cb) => cb.checked);
+      const sa = document.getElementById('selectAll');
+      sa.indeterminate = checked.length > 0 && checked.length < all.length;
+      sa.checked = all.length > 0 && checked.length === all.length;
+    }
+
+    async function loadDashboard() {
+      try {
+        const [appsRes, runsRes] = await Promise.all([
+          fetch('/api/applications').then((r) => r.json()),
+          fetch('/api/runs').then((r) => r.json()),
+        ]);
+
+        allApplications = appsRes.applications || [];
+        lastUpdatedAt = appsRes.updatedAt;
+
+        const k = appsRes.kpis || {};
+        const dot = document.getElementById('statusDot');
+        dot.className = 'dot dot-ok';
+        document.getElementById('statusBar').innerHTML =
+          `<span class="dot dot-ok" id="statusDot"></span>` +
+          `Bound strictly to 127.0.0.1 &nbsp;·&nbsp; ` +
+          `Auto-Submit: ${appsRes.submissionDisabled ? '<span style="color:var(--danger)">DISABLED</span>' : `<span style="color:var(--ok)">BOUNDED (Max ${appsRes.maxApplyCap}/run)</span>`} &nbsp;·&nbsp; ` +
+          `Updated: ${appsRes.updatedAt ? new Date(appsRes.updatedAt).toLocaleString('en-GB') : '—'}`;
+
+        const cards = [
+          ['Total Discovered', k.totalDiscovered ?? 0, ''],
+          ['Shortlisted',       k.shortlisted      ?? 0, 'var(--accent)'],
+          ['Submitted Today',   k.submittedToday   ?? 0, k.submittedToday  ? 'var(--ok)'   : ''],
+          ['Submitted All-Time',k.submittedAllTime ?? 0, ''],
+          ['Manual Action Needed', k.needsManualAction ?? 0, k.needsManualAction ? 'var(--warn)' : ''],
+          ['Employer Replies',  k.interviewReplies ?? 0, k.interviewReplies ? 'var(--ok)'  : ''],
+          ['Filtered Out',      k.rejectedFilter   ?? 0, ''],
+        ];
+
+        document.getElementById('kpiGrid').innerHTML = cards.map(([label, val, colour]) => `
+          <div class="kpi">
+            <div class="kpi-label">${escapeHtml(label)}</div>
+            <div class="kpi-val" style="${colour ? 'color:' + colour : ''}">${escapeHtml(String(val))}</div>
+          </div>
+        `).join('');
+
+        renderApps();
+
+        // Run logs
+        const runs = runsRes.runs || [];
+        const runsBody = document.getElementById('runsTableBody');
+        if (runs.length === 0) {
+          runsBody.innerHTML = '<tr class="empty-row"><td colspan="5">No daily run logs found yet. Run the pipeline to see history here.</td></tr>';
+        } else {
+          runsBody.innerHTML = runs.map((r) => `
+            <tr>
+              <td>${escapeHtml(r.timestamp)}</td>
+              <td>${escapeHtml(r.stage)}</td>
+              <td>${escapeHtml(r.status)}</td>
+              <td>${r.dryRun ? '<span style="color:var(--warn)">DRY RUN</span>' : '<span style="color:var(--ok)">LIVE</span>'}</td>
+              <td style="color:var(--muted)">${escapeHtml(JSON.stringify(r.details || {}).slice(0, 160))}</td>
+            </tr>
+          `).join('');
+        }
+      } catch (err) {
+        showToast(`Failed to load dashboard: ${err.message}`, 'error');
+      }
+    }
+
+    // ── Event wiring ──────────────────────────────────────────────────────────
+
+    function renderAndResetSelectAll() { renderApps(); syncSelectAll(); }
+    document.getElementById('searchBox').addEventListener('input', renderAndResetSelectAll);
+    document.getElementById('statusFilter').addEventListener('change', renderAndResetSelectAll);
+    document.getElementById('minScoreFilter').addEventListener('input', renderAndResetSelectAll);
+    document.getElementById('btnRefresh').addEventListener('click', withLoading(
+      document.getElementById('btnRefresh'), loadDashboard
+    ));
+
+    // selectAll — wired after render; uses event delegation on tbody
+    document.getElementById('selectAll').addEventListener('change', (e) => {
+      document.querySelectorAll('.row-check:not(:disabled)').forEach((cb) => { cb.checked = e.target.checked; });
+    });
+    document.getElementById('appsTableBody').addEventListener('change', (e) => {
+      if (e.target.classList.contains('row-check')) syncSelectAll();
+    });
+
+    // Trigger Dry Run
+    document.getElementById('btnDryRun').addEventListener('click', withLoading(
+      document.getElementById('btnDryRun'),
+      async () => {
+        const ok = await confirm(
+          'Trigger Dry Run?',
+          'This will start the full pipeline in simulation mode (no CVs will be submitted). The run executes in the background — refresh after a few minutes to see results.'
+        );
+        if (!ok) return;
+        try {
+          const res = await fetch('/api/trigger-run', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ dryRun: true, maxApply: 2 }),
+          }).then((r) => r.json());
+          if (res.status === 'STARTED') {
+            showToast(`Dry run started (PID ${res.pid ?? '?'}). Refresh in ~2 min to see results.`, 'info', 10000);
+            showRunStatus('Dry run in progress…');
+          } else {
+            showToast(`Error: ${res.error || res.message || JSON.stringify(res)}`, 'error');
+          }
+        } catch (err) {
+          showToast(`Request failed: ${err.message}`, 'error');
+        }
+      }
+    ));
+
+    // Trigger Live Run
+    document.getElementById('btnTriggerLive').addEventListener('click', withLoading(
+      document.getElementById('btnTriggerLive'),
+      async () => {
+        const ok = await confirm(
+          '⚡ Trigger LIVE Run?',
+          'This will run the full pipeline and may submit CVs to live job listings (up to 5 this run). Submissions use Playwright browser automation and respect all UK compliance gates. This cannot be undone. Proceed?'
+        );
+        if (!ok) return;
+        try {
+          const res = await fetch('/api/trigger-run', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ dryRun: false, maxApply: 5 }),
+          }).then((r) => r.json());
+          if (res.status === 'STARTED') {
+            showToast(`Live run started (PID ${res.pid ?? '?'}). Refresh in ~5 min to see results.`, 'success', 10000);
+            showRunStatus('Live pipeline run in progress…');
+          } else if (res.error === 'LOCK_HELD') {
+            showToast('A run is already active — wait for it to finish first.', 'warn');
+          } else {
+            showToast(`Error: ${res.error || res.message || JSON.stringify(res)}`, 'error');
+          }
+        } catch (err) {
+          showToast(`Request failed: ${err.message}`, 'error');
+        }
+      }
+    ));
+
+    // Submit Selected
+    document.getElementById('btnSubmitSelected').addEventListener('click', withLoading(
+      document.getElementById('btnSubmitSelected'),
+      async () => {
+        const ids = getCheckedRoleIds();
+        if (ids.length === 0) {
+          showToast('No roles selected. Tick the checkbox next to one or more SHORTLISTED roles first.', 'warn', 8000);
+          return;
+        }
+        // Warn if any selected role is not SHORTLISTED
+        const selectedApps = allApplications.filter((a) => ids.includes(String(a.roleId)));
+        const nonShortlisted = selectedApps.filter((a) => a.status !== 'SHORTLISTED');
+        if (nonShortlisted.length > 0) {
+          showToast(`${nonShortlisted.length} selected role(s) are not SHORTLISTED and will be skipped by the auto-submitter.`, 'warn');
+        }
+        const shortlistedIds = selectedApps.filter((a) => a.status === 'SHORTLISTED').map((a) => String(a.roleId));
+        if (shortlistedIds.length === 0) {
+          showToast('None of the selected roles are SHORTLISTED. Only SHORTLISTED roles can be submitted.', 'error');
+          return;
+        }
+        const names = selectedApps.filter((a) => a.status === 'SHORTLISTED')
+          .map((a) => `${a.title} @ ${a.company || '?'}`).join('\n• ');
+        const ok = await confirm(
+          `Submit ${shortlistedIds.length} role${shortlistedIds.length > 1 ? 's' : ''} via Playwright?`,
+          `The following shortlisted roles will be submitted (live CVs sent):\n• ${names}\n\nThis cannot be undone. CAPTCHAs and login walls will be caught as NEEDS_MANUAL_ACTION.`
+        );
+        if (!ok) return;
+        try {
+          const res = await fetch('/api/submit-selected', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ roleIds: shortlistedIds, maxApply: Math.min(shortlistedIds.length, 5) }),
+          }).then((r) => r.json());
+          if (res.status === 'STARTED') {
+            showToast(`Submission started for ${shortlistedIds.length} role(s). Refresh in ~3 min to see results.`, 'success', 10000);
+            showRunStatus(`Submitting ${shortlistedIds.length} role(s)…`);
+            setTimeout(loadDashboard, 5000); // auto-refresh after 5s
+          } else if (res.error === 'LOCK_HELD') {
+            showToast('Ledger is locked — another submission may be running. Try again in a moment.', 'warn');
+          } else if (res.error === 'BAD_REQUEST') {
+            showToast(`Error: ${res.message}`, 'error');
+          } else {
+            showToast(`Error: ${res.error || res.message || JSON.stringify(res)}`, 'error');
+          }
+        } catch (err) {
+          showToast(`Request failed: ${err.message}`, 'error');
+        }
+        loadDashboard();
+      }
+    ));
+
+    // Initial load
+    loadDashboard();
+
+    // Auto-refresh every 2 minutes
+    setInterval(loadDashboard, 2 * 60 * 1000);
+  </script>
+</body>
+</html>

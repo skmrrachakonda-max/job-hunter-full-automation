@@ -88,6 +88,7 @@ import { isMainModule } from './lib/is-main-module.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { stripEmptyRenderedSections } from './cv-sections-core.mjs';
 import { PAGE_CSS_SIZE, PAGE_FORMATS, normalizePageFormat, pageFormatForCountry, resolvePageFormat } from './lib/page-format.mjs';
+import { auditEqualityActPii, auditUkEnglish } from './lib/uk/fact-validator.mjs';
 import { browserLaunchOptions } from './lib/browser-launch.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -2620,6 +2621,12 @@ async function generatePDF() {
     process.exit(1);
   }
 
+  // UK Automated / Scheduled Governance: fail-closed on skip-fact-check
+  if (skipFactCheck && (process.env.CAREER_OPS_AUTOMATED === '1' || process.env.JOBHUNTER_DAILY === '1')) {
+    console.error('Error: --skip-fact-check is strictly disabled in automated/daily runs by UK governance policy.');
+    process.exit(1);
+  }
+
   // #6325: cv.max_pages / cv.strict_pages in config/profile.yml, read once and
   // applied per document by pageBudgetFor().
   const flagBudget = { maxPages, maxPagesSupplied, strictPages };
@@ -2789,6 +2796,25 @@ async function generatePDF() {
   // After normalization, so the length is that of the text that prints.
   warnLongPortalFields(html, outputPath);
   reportAtsReplacements(normalized.replacements);
+
+  // Equality Act 2010 Protected Characteristics Audit
+  const piiAudit = auditEqualityActPii(html);
+  if (!piiAudit.passed) {
+    console.error(`Error: Equality Act 2010 violation detected: [${piiAudit.violations.join(', ')}]`);
+    process.exit(1);
+  }
+
+  // Strict UK English Audit (en-GB)
+  const ukAudit = auditUkEnglish(html);
+  if (!ukAudit.passed) {
+    const list = ukAudit.violations.map(v => `${v.found} -> ${v.suggestion}`).join(', ');
+    if (process.env.CAREER_OPS_UK_ONLY === '1' || process.env.CAREER_OPS_AUTOMATED === '1') {
+      console.error(`Error: UK English violation in CV HTML: [${list}]`);
+      process.exit(1);
+    } else {
+      console.warn(`Warning: UK English spelling flagged in CV HTML: [${list}]`);
+    }
+  }
 
   // Fact gate, on the normalized HTML: the document that actually prints.
   if (!skipFactCheck) {
